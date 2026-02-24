@@ -72,6 +72,7 @@ CREATE TABLE users (
     phone           VARCHAR(20),
     plan            VARCHAR(20)  NOT NULL DEFAULT 'free'
                     CHECK (plan IN ('free', 'pro', 'enterprise')),
+    password_hash   VARCHAR(255),          -- NULL: OAuth2 소셜 로그인 사용자
     is_active       BOOLEAN      NOT NULL DEFAULT true,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
@@ -416,3 +417,4 @@ CREATE TRIGGER trg_payments_updated_at
 | 버전 | 파일명 | 내용 |
 |------|--------|------|
 | V1 | `V1__init_schema.sql` | 초기 전체 스키마 생성 |
+| V2 | `V2__add_password_hash_to_users.sql` | users 테이블 password_hash 컬럼 추가 |

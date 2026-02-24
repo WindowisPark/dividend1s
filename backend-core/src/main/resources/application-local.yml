@@ -1,0 +1,26 @@
+# 로컬 개발 환경 오버라이드
+# 실행: -Dspring.profiles.active=local
+
+spring:
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  data:
+    redis:
+      ssl:
+        enabled: false    # 로컬 Redis는 TLS 없이 연결
+
+server:
+  error:
+    include-message: always
+    include-stacktrace: on_param
+
+parsing-service:
+  timeout-seconds: 120   # 로컬 개발 중 타임아웃 여유 있게
+
+springdoc:
+  swagger-ui:
+    try-it-out-enabled: true
