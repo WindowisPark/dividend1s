@@ -26,7 +26,7 @@ public class Right extends BaseEntity {
     private ParsedRegistry parsedRegistry;
 
     // 'A': 갑구, 'B': 을구
-    @Column(name = "section_type", nullable = false, length = 1)
+    @Column(name = "section_type", nullable = false, columnDefinition = "char(1)")
     private String sectionType;
 
     @Column(name = "registration_number", length = 50)

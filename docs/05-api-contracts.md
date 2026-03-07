@@ -106,6 +106,9 @@
 | `file` | File | ✅ | 등기부등본 PDF (최대 20MB) |
 | `expected_winning_bid` | Long | ✅ | 예상 낙찰가 (원, 양수) |
 | `property_type` | String | — | 아파트/빌라/오피스텔/상가/토지/기타 |
+| `national_tax_amount` | Long | — | 국세 당해세 (미입력 시 0원) |
+| `local_tax_amount` | Long | — | 지방세 당해세 (미입력 시 0원) |
+| `small_tenant_count` | Integer | — | 소액임차인 수 (미입력 시 0) |
 
 **Response:** `202 Accepted`
 ```json
@@ -193,6 +196,8 @@ data: {"status": "completed", "progress": 100}
   }
 }
 ```
+
+> `amount`는 환경변수 `REPORT_PRICE`에서 결정됩니다 (기본값: 9900).
 
 #### POST /api/v1/payments/confirm
 결제 확인 (Toss 결제 성공 후 프론트에서 호출)

@@ -2,24 +2,55 @@
 # 실행: -Dspring.profiles.active=local
 
 spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/dividend1s_dev
+    username: dividend1s
+    password: devpassword
+
   jpa:
+    hibernate:
+      ddl-auto: none
     show-sql: true
     properties:
       hibernate:
         format_sql: true
 
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
   data:
     redis:
+      url: redis://localhost:6380
       ssl:
-        enabled: false    # 로컬 Redis는 TLS 없이 연결
+        enabled: false
 
 server:
   error:
     include-message: always
     include-stacktrace: on_param
 
+jwt:
+  secret: dev-secret-key-for-local-testing-only-min-32-chars!!
+  expiration-ms: 86400000
+
 parsing-service:
-  timeout-seconds: 120   # 로컬 개발 중 타임아웃 여유 있게
+  url: http://localhost:8000
+  token: dev-internal-token
+  timeout-seconds: 120
+
+toss:
+  secret-key: test_sk_dev_placeholder
+  webhook-secret: dev-webhook-secret
+  base-url: https://api.tosspayments.com/v1
+
+supabase:
+  url: http://localhost:54321
+  service-role-key: dev-supabase-key
+
+app:
+  report-price: 9900
 
 springdoc:
   swagger-ui:

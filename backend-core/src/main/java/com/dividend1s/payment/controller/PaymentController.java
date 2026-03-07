@@ -13,6 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
 import java.util.UUID;
 
 @Tag(name = "Payment", description = "결제 API")
@@ -35,14 +36,13 @@ public class PaymentController {
 
     @Operation(summary = "결제 확인 (Toss 결제 성공 후 프론트 호출)")
     @PostMapping("/confirm")
-    public ApiResponse<Void> confirm(
+    public ApiResponse<Map<String, Object>> confirm(
             @Valid @RequestBody PaymentConfirmRequest request
     ) {
-        paymentService.confirm(request);
-        return ApiResponse.ok();
+        return ApiResponse.ok(paymentService.confirm(request));
     }
 
-    @Operation(summary = "Toss Payments Webhook 수신", description = "Toss가 직접 호출하는 엔드포인트 — JWT 인증 불필요")
+    @Operation(summary = "Toss Payments Webhook 수신", description = "Toss가 직접 호출하는 엔드포인트 - JWT 인증 불필요")
     @PostMapping("/webhook/toss")
     public ApiResponse<Void> tossWebhook(@RequestBody String rawBody) {
         paymentService.handleTossWebhook(rawBody);

@@ -36,7 +36,7 @@ dependencies {
 
     // Flyway
     implementation("org.flywaydb:flyway-core")
-    implementation("org.flywaydb:flyway-database-postgresql")
+    // flyway-database-postgresql not needed with Flyway 9.x (Spring Boot 3.2.x managed)
 
     // JSONB support (Hibernate 6.x)
     implementation("io.hypersistence:hypersistence-utils-hibernate-63:3.7.3")

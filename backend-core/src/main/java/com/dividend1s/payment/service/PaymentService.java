@@ -16,26 +16,44 @@ import com.dividend1s.report.entity.Report;
 import com.dividend1s.report.repository.ReportRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PaymentService {
 
-    private static final int REPORT_PRICE = 9_900;
     private static final String ORDER_NAME = "배당1초 분석 리포트";
 
+    private final int reportPrice;
     private final PaymentRepository paymentRepository;
     private final AnalysisRequestRepository analysisRequestRepository;
     private final UserRepository userRepository;
     private final ReportRepository reportRepository;
+    private final TossPaymentClient tossPaymentClient;
+
+    public PaymentService(
+            @Value("${app.report-price:9900}") int reportPrice,
+            PaymentRepository paymentRepository,
+            AnalysisRequestRepository analysisRequestRepository,
+            UserRepository userRepository,
+            ReportRepository reportRepository,
+            TossPaymentClient tossPaymentClient
+    ) {
+        this.reportPrice = reportPrice;
+        this.paymentRepository = paymentRepository;
+        this.analysisRequestRepository = analysisRequestRepository;
+        this.userRepository = userRepository;
+        this.reportRepository = reportRepository;
+        this.tossPaymentClient = tossPaymentClient;
+    }
 
     @Transactional
     public PaymentPrepareResponse prepare(UUID userId, PaymentPrepareRequest request) {
@@ -59,16 +77,16 @@ public class PaymentService {
                 .analysisRequest(analysisRequest)
                 .paymentProvider(request.paymentProvider())
                 .orderId(orderId)
-                .amount(REPORT_PRICE)
+                .amount(reportPrice)
                 .build();
 
         paymentRepository.save(payment);
 
-        return new PaymentPrepareResponse(orderId, REPORT_PRICE, ORDER_NAME);
+        return new PaymentPrepareResponse(orderId, reportPrice, ORDER_NAME);
     }
 
     @Transactional
-    public void confirm(PaymentConfirmRequest request) {
+    public Map<String, Object> confirm(PaymentConfirmRequest request) {
         Payment payment = paymentRepository.findByOrderId(request.orderId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
@@ -76,21 +94,27 @@ public class PaymentService {
             throw new BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
         }
 
-        // TODO: Toss Payments API 서버 측 검증 호출
-        // tossPaymentClient.confirm(request.paymentKey(), request.orderId(), request.amount());
+        // Toss Payments API 서버 측 승인
+        Map<String, Object> tossResponse = tossPaymentClient.confirmPayment(
+                request.paymentKey(), request.orderId(), request.amount());
 
-        payment.complete(request.paymentKey(), null);
+        // 민감정보 제거 후 저장
+        tossResponse.remove("card");
+        tossResponse.remove("virtualAccount");
+        payment.complete(request.paymentKey(), tossResponse);
 
         // Paywall 해제: reports.is_accessible = true
         reportRepository.findByAnalysisRequestId(payment.getAnalysisRequest().getId())
                 .ifPresent(report -> report.unlock(payment));
 
-        log.info("Payment confirmed: orderId={}", request.orderId());
+        log.info("Payment confirmed: orderId={}, paymentId={}", request.orderId(), payment.getId());
+
+        return Map.of("payment_id", payment.getId().toString(), "status", "completed");
     }
 
     @Transactional
     public void handleTossWebhook(String rawBody) {
-        // TODO: Toss Webhook 시그니처 검증 후 결제 상태 동기화
+        // TODO: Parse webhook body, verify signature, sync payment status
         log.info("Toss webhook received");
     }
 

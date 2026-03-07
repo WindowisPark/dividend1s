@@ -1,6 +1,7 @@
 package com.dividend1s.analysis.service;
 
 import com.dividend1s.analysis.dto.AnalysisCreateResponse;
+import com.dividend1s.analysis.dto.AnalysisResultResponse;
 import com.dividend1s.analysis.dto.AnalysisStatusResponse;
 import com.dividend1s.analysis.entity.AnalysisRequest;
 import com.dividend1s.analysis.repository.AnalysisRequestRepository;
@@ -8,15 +9,18 @@ import com.dividend1s.auth.entity.User;
 import com.dividend1s.auth.repository.UserRepository;
 import com.dividend1s.common.exception.BusinessException;
 import com.dividend1s.common.exception.ErrorCode;
-import com.dividend1s.parsing.client.ParsingServiceClient;
+import com.dividend1s.document.entity.Right;
+import com.dividend1s.document.repository.RightRepository;
+import com.dividend1s.document.repository.ParsedRegistryRepository;
+import com.dividend1s.document.repository.DocumentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -28,14 +32,20 @@ public class AnalysisService {
 
     private final AnalysisRequestRepository analysisRequestRepository;
     private final UserRepository userRepository;
-    private final ParsingServiceClient parsingServiceClient;
+    private final DocumentRepository documentRepository;
+    private final RightRepository rightRepository;
+    private final ParsedRegistryRepository parsedRegistryRepository;
+    private final AnalysisOrchestrator analysisOrchestrator;
 
     @Transactional
     public AnalysisCreateResponse createAnalysis(
             UUID userId,
             MultipartFile file,
             Long expectedWinningBid,
-            String propertyType
+            String propertyType,
+            Long nationalTaxAmount,
+            Long localTaxAmount,
+            Integer smallTenantCount
     ) {
         validatePdfFile(file);
 
@@ -51,9 +61,14 @@ public class AnalysisService {
         analysisRequestRepository.save(analysisRequest);
         log.info("Analysis request created: id={}", analysisRequest.getId());
 
-        // TODO: Supabase Storage에 PDF 업로드
-        // TODO: 파싱 서비스 호출 → Rule Engine 실행 → 리포트 생성 (현재 스켈레톤)
-        // parsingServiceClient.parse(file, analysisRequest.getId());
+        // 비동기 오케스트레이션 트리거
+        analysisOrchestrator.orchestrate(
+                analysisRequest.getId(),
+                file,
+                nationalTaxAmount != null ? nationalTaxAmount : 0,
+                localTaxAmount != null ? localTaxAmount : 0,
+                smallTenantCount != null ? smallTenantCount : 0
+        );
 
         return new AnalysisCreateResponse(analysisRequest.getId(), analysisRequest.getStatus());
     }
@@ -62,6 +77,44 @@ public class AnalysisService {
         AnalysisRequest request = analysisRequestRepository.findByIdAndUserId(analysisId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ANALYSIS_NOT_FOUND));
         return AnalysisStatusResponse.from(request);
+    }
+
+    public AnalysisResultResponse getResult(UUID analysisId, UUID userId) {
+        AnalysisRequest request = analysisRequestRepository.findByIdAndUserId(analysisId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ANALYSIS_NOT_FOUND));
+
+        if (!request.isCompleted()) {
+            throw new BusinessException(ErrorCode.ANALYSIS_NOT_COMPLETED);
+        }
+
+        // Build rights summary
+        var document = documentRepository.findByAnalysisRequestId(analysisId);
+        List<String> rightsSummary = new ArrayList<>();
+        int totalRights = 0;
+
+        if (document.isPresent()) {
+            var parsedRegistry = parsedRegistryRepository.findByDocumentId(document.get().getId());
+            if (parsedRegistry.isPresent()) {
+                List<Right> activeRights = rightRepository
+                        .findByParsedRegistryIdAndIsCancelledFalse(parsedRegistry.get().getId());
+                totalRights = activeRights.size();
+                rightsSummary = activeRights.stream()
+                        .collect(Collectors.groupingBy(Right::getRightTypeLabel, Collectors.counting()))
+                        .entrySet().stream()
+                        .map(e -> (e.getKey() != null ? e.getKey() : "기타") + " " + e.getValue() + "건")
+                        .toList();
+            }
+        }
+
+        return new AnalysisResultResponse(
+                analysisId,
+                request.getPropertyAddress(),
+                totalRights,
+                true,  // is_payment_required — always true before payment
+                request.getExpectedWinningBid(),
+                totalRights,
+                rightsSummary
+        );
     }
 
     private void validatePdfFile(MultipartFile file) {
