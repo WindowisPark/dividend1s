@@ -41,6 +41,14 @@ export const ITEM_TYPE_LABELS: Record<string, string> = {
   other: "기타",
 };
 
+export const PARSING_METHOD_LABELS: Record<string, string> = {
+  regex: "자동 파싱",
+  llm_fallback: "AI 파싱",
+  manual: "수동 입력",
+};
+
+export const LOW_CONFIDENCE_THRESHOLD = 70;
+
 export const ANALYSIS_STATUS_LABELS: Record<string, string> = {
   pending: "대기 중",
   parsing: "문서 분석 중",

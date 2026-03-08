@@ -6,6 +6,8 @@
   3. 행 단위 파싱 → RightItem 변환
   4. right_type 정규화 (normalizer/rights_normalizer.py)
   5. is_cancelled 판단 (말소 문자열 + 말소원인)
+  6. LLM fallback (regex 매칭 실패 시, Tier 1-A)
+  7. 파싱 신뢰도 점수 부여 (Tier 1-C)
 """
 import logging
 import re
@@ -53,14 +55,43 @@ def parse_registry(text: str) -> ParsedRegistry:
             rights.append(right)
             sort_order += 1
 
+    # Tier 1-A: LLM fallback — regex 실패한 행에 대해 LLM 파싱 시도
+    llm_fallback_rows = _collect_unparsed_rows(result, rights)
+    if llm_fallback_rows:
+        from .llm_parser import try_llm_fallback
+        llm_rights = try_llm_fallback(llm_fallback_rows, sort_order)
+        rights.extend(llm_rights)
+
     result.rights = rights
     logger.info(
-        "파싱 완료: 권리 %d건 (갑구 %d, 을구 %d)",
+        "파싱 완료: 권리 %d건 (갑구 %d, 을구 %d, regex %d, llm %d)",
         len(rights),
         sum(1 for r in rights if r.section_type == "A"),
         sum(1 for r in rights if r.section_type == "B"),
+        sum(1 for r in rights if r.parsing_method == "regex"),
+        sum(1 for r in rights if r.parsing_method == "llm_fallback"),
     )
     return result
+
+
+def _collect_unparsed_rows(
+    result: ParsedRegistry, parsed_rights: list[RightItem]
+) -> list[dict]:
+    """regex로 파싱되지 않은 행을 수집 (LLM fallback 대상)."""
+    parsed_reg_nums_a = {
+        r.registration_number for r in parsed_rights if r.section_type == "A"
+    }
+    parsed_reg_nums_b = {
+        r.registration_number for r in parsed_rights if r.section_type == "B"
+    }
+    unparsed: list[dict] = []
+    for row in result.section_a_raw:
+        if row.get("registration_number") not in parsed_reg_nums_a:
+            unparsed.append({**row, "section_type": "A"})
+    for row in result.section_b_raw:
+        if row.get("registration_number") not in parsed_reg_nums_b:
+            unparsed.append({**row, "section_type": "B"})
+    return unparsed
 
 
 # ─────────────────────────────────────────────────────────────
@@ -148,19 +179,34 @@ def _row_to_right_item(
     is_cancelled = "말소" in raw_text
     cancel_cause = _extract_cancel_cause(raw_text) if is_cancelled else None
 
+    creditor_name = _extract_name(raw_text, ["채권자", "근저당권자", "저당권자", "전세권자"])
+    receipt_date = _extract_date(raw_text, "접수")
+    max_claim_amount = _extract_amount(raw_text, ["채권최고액", "전세금"])
+
+    # Tier 1-C: 파싱 신뢰도 점수 산정
+    confidence = _calculate_confidence(
+        right_type_label=right_type_label,
+        creditor_name=creditor_name,
+        receipt_date=receipt_date,
+        amount=max_claim_amount,
+        right_type=right_type,
+    )
+
     return RightItem(
         section_type=section_type,  # type: ignore[arg-type]
         registration_number=row.get("registration_number"),
-        receipt_date=_extract_date(raw_text, "접수"),
+        receipt_date=receipt_date,
         registration_cause_date=_extract_date(raw_text, "설정"),
         right_type=right_type,
         right_type_label=right_type_label,
-        creditor_name=_extract_name(raw_text, ["채권자", "근저당권자", "저당권자", "전세권자"]),
+        creditor_name=creditor_name,
         debtor_name=_extract_name(raw_text, ["채무자", "근저당설정자"]),
         obligor_name=_extract_name(raw_text, ["채무자겸소유자", "채무자겸설정자"]),
-        max_claim_amount=_extract_amount(raw_text, ["채권최고액", "전세금"]),
+        max_claim_amount=max_claim_amount,
         is_cancelled=is_cancelled,
         cancel_cause=cancel_cause,
+        confidence_score=confidence,
+        parsing_method="regex",
         sort_order=sort_order,
         raw_data={"text": raw_text},
     )
@@ -210,10 +256,134 @@ def _extract_name(text: str, keywords: list[str]) -> Optional[str]:
 
 def _extract_amount(text: str, keywords: list[str]) -> Optional[int]:
     for kw in keywords:
+        # 아라비아 숫자 패턴: "금360,000,000원" or "360,000,000원"
         m = re.search(rf"{kw}\s*[:\s]*금?\s*([0-9,]+)\s*원", text)
         if m:
             try:
                 return int(m.group(1).replace(",", ""))
             except ValueError:
-                return None
+                pass
+
+        # Tier 1-B: 한글 금액 패턴: "금 삼억원", "금 일억오천만원"
+        m_kr = re.search(
+            rf"{kw}\s*[:\s]*금?\s*([일이삼사오육칠팔구십백천만억조\s]+)\s*원",
+            text,
+        )
+        if m_kr:
+            parsed = _parse_korean_amount(m_kr.group(1).strip())
+            if parsed is not None:
+                return parsed
+
     return None
+
+
+# ─────────────────────────────────────────────────────────────
+# Tier 1-B: 한글 금액 파싱
+# ─────────────────────────────────────────────────────────────
+
+_KOREAN_DIGITS: dict[str, int] = {
+    "일": 1, "이": 2, "삼": 3, "사": 4, "오": 5,
+    "육": 6, "칠": 7, "팔": 8, "구": 9,
+}
+_KOREAN_SMALL_UNITS: dict[str, int] = {
+    "십": 10, "백": 100, "천": 1000,
+}
+_KOREAN_LARGE_UNITS: dict[str, int] = {
+    "만": 10_000, "억": 100_000_000, "조": 1_000_000_000_000,
+}
+
+
+def _parse_korean_amount(text: str) -> Optional[int]:
+    """한글 금액 문자열을 정수로 변환.
+
+    예: "삼억원" → 300_000_000
+        "일억오천만" → 150_000_000
+        "삼백육십만" → 3_600_000
+    """
+    text = text.replace(" ", "")
+    if not text:
+        return None
+
+    try:
+        return _parse_korean_number(text)
+    except (ValueError, KeyError):
+        logger.debug("한글 금액 파싱 실패: %s", text)
+        return None
+
+
+def _parse_korean_number(text: str) -> int:
+    """한글 숫자를 정수로 변환 (내부 구현)."""
+    total = 0
+    current_section = 0  # 큰 단위(만/억/조) 내 누적값
+    current_digit = 0    # 현재 자릿수
+
+    for ch in text:
+        if ch in _KOREAN_DIGITS:
+            current_digit = _KOREAN_DIGITS[ch]
+        elif ch in _KOREAN_SMALL_UNITS:
+            unit = _KOREAN_SMALL_UNITS[ch]
+            current_section += (current_digit or 1) * unit
+            current_digit = 0
+        elif ch in _KOREAN_LARGE_UNITS:
+            unit = _KOREAN_LARGE_UNITS[ch]
+            current_section += current_digit
+            total += (current_section or 1) * unit
+            current_section = 0
+            current_digit = 0
+        else:
+            raise ValueError(f"알 수 없는 한글 숫자 문자: {ch}")
+
+    total += current_section + current_digit
+    return total
+
+
+# ─────────────────────────────────────────────────────────────
+# Tier 1-C: 파싱 신뢰도 점수 산정
+# ─────────────────────────────────────────────────────────────
+
+def _calculate_confidence(
+    *,
+    right_type_label: Optional[str],
+    creditor_name: Optional[str],
+    receipt_date: Optional[date],
+    amount: Optional[int],
+    right_type: str,
+) -> int:
+    """regex 파싱 결과의 신뢰도를 0-100으로 산정.
+
+    점수 기준:
+    - 권리유형 매칭: 30점
+    - 채권자명 추출: 20점
+    - 접수일자 추출: 20점
+    - 금액 추출 (근저당/전세 등 금액이 필요한 유형): 20점
+    - 정규화 성공 (other가 아닌 경우): 10점
+    """
+    score = 0
+
+    # 권리유형 라벨 추출 성공
+    if right_type_label:
+        score += 30
+
+    # 채권자명 추출
+    if creditor_name:
+        score += 20
+
+    # 접수일자 추출
+    if receipt_date:
+        score += 20
+
+    # 금액 추출 (금액이 필요한 유형에만 적용)
+    _amount_required_types = {"mortgage", "fixed_mortgage", "lease_right"}
+    if right_type in _amount_required_types:
+        if amount:
+            score += 20
+        # 금액 필요한데 없으면 0점
+    else:
+        # 금액이 불필요한 유형 — 기본 20점
+        score += 20
+
+    # 정규화 성공
+    if right_type != "other":
+        score += 10
+
+    return score

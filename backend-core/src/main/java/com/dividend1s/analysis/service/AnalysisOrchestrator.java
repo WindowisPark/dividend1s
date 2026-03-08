@@ -147,6 +147,8 @@ public class AnalysisOrchestrator {
                     .principalAmount(toLong(rd.get("principal_amount")))
                     .isCancelled(Boolean.TRUE.equals(rd.get("is_cancelled")))
                     .cancelCause((String) rd.get("cancel_cause"))
+                    .confidenceScore(toInt(rd.get("confidence_score")))
+                    .parsingMethod((String) rd.getOrDefault("parsing_method", "regex"))
                     .sortOrder(toInt(rd.get("sort_order")))
                     .rawData(rd)
                     .build();

@@ -25,7 +25,9 @@ public record ReportResponse(
             String creditorName,
             Long maxClaimAmount,
             Long principalAmount,
-            boolean isCancelled
+            boolean isCancelled,
+            Integer confidenceScore,
+            String parsingMethod
     ) {}
 
     public record DividendCalculationResponse(

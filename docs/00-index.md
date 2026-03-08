@@ -71,3 +71,4 @@
 |------|------|-----------|--------|
 | 2026-02-24 | v0.1 | 초기 SSOT 구조 생성. PRD·아키텍처·DB 스키마·기술스택 문서 작성 | 초기화 |
 | 2026-03-07 | v0.2 | POST /api/v1/analyses에 당해세·소액임차인 선택 필드 추가, REPORT_PRICE 환경변수 도입 | AI |
+| 2026-03-08 | v0.3 | Tier 1 AI 도입: rights 테이블에 confidence_score·parsing_method 컬럼 추가, LLM Fallback Parser, 한글 금액 파싱, 파싱 신뢰도 점수 | AI |

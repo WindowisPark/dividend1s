@@ -111,6 +111,8 @@ export interface RightItem {
   max_claim_amount: number | null;
   principal_amount: number | null;
   is_cancelled: boolean;
+  confidence_score: number | null;
+  parsing_method: string | null;
 }
 
 export interface ReportData {

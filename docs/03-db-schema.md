@@ -201,6 +201,12 @@ CREATE TABLE rights (
 
     raw_data                 JSONB,         -- 파싱된 행 원시 데이터 전체
 
+    -- AI 파싱 메타데이터 (Tier 1)
+    confidence_score         INTEGER CHECK (confidence_score BETWEEN 0 AND 100),
+                                            -- 파싱 신뢰도 (0-100)
+    parsing_method           VARCHAR(20) NOT NULL DEFAULT 'regex',
+                                            -- 'regex' | 'llm_fallback' | 'manual'
+
     sort_order               INTEGER,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -418,3 +424,4 @@ CREATE TRIGGER trg_payments_updated_at
 |------|--------|------|
 | V1 | `V1__init_schema.sql` | 초기 전체 스키마 생성 |
 | V2 | `V2__add_password_hash_to_users.sql` | users 테이블 password_hash 컬럼 추가 |
+| V4 | `V4__add_ai_parsing_fields_to_rights.sql` | rights 테이블 confidence_score, parsing_method 컬럼 추가 |

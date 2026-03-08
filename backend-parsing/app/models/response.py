@@ -23,6 +23,8 @@ class RightItem(BaseModel):
     is_cancelled: bool = False
     cancel_date: Optional[date] = None
     cancel_cause: Optional[str] = None
+    confidence_score: int = 0               # 0-100 파싱 신뢰도
+    parsing_method: str = "regex"           # regex | llm_fallback | manual
     sort_order: int
     raw_data: dict[str, Any] = {}
 

@@ -318,6 +318,8 @@ Content-Type: multipart/form-data
         "debtor_name": "홍길동",
         "max_claim_amount": 360000000,
         "is_cancelled": false,
+        "confidence_score": 95,
+        "parsing_method": "regex",
         "sort_order": 1,
         "raw_data": { ... }
       }

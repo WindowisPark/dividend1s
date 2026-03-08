@@ -4,10 +4,10 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { formatKRW, formatPercent, formatDate } from "@/lib/utils";
-import { ITEM_TYPE_LABELS, RIGHT_TYPE_LABELS } from "@/lib/constants";
+import { ITEM_TYPE_LABELS, RIGHT_TYPE_LABELS, LOW_CONFIDENCE_THRESHOLD } from "@/lib/constants";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Download, TrendingUp, PieChart } from "lucide-react";
+import { Download, TrendingUp, PieChart, AlertTriangle } from "lucide-react";
 import type { ApiResponse, ReportData } from "@/types";
 
 export default function ReportPage() {
@@ -54,6 +54,13 @@ export default function ReportPage() {
 
   const calc = report.dividend_calculation;
 
+  const hasLlmParsed = report.rights.some(
+    (r) => r.parsing_method === "llm_fallback"
+  );
+  const lowConfidenceRights = report.rights.filter(
+    (r) => r.confidence_score != null && r.confidence_score < LOW_CONFIDENCE_THRESHOLD && !r.is_cancelled
+  );
+
   return (
     <div className="space-y-6 py-4">
       {/* Header */}
@@ -69,6 +76,22 @@ export default function ReportPage() {
           PDF 다운로드
         </Button>
       </div>
+
+      {/* Disclaimer Banner */}
+      {(hasLlmParsed || lowConfidenceRights.length > 0) && (
+        <div className="flex items-start gap-3 rounded-lg border border-yellow-300 bg-yellow-50 p-4">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-yellow-600" />
+          <div className="text-sm text-yellow-800">
+            <p className="font-medium">파싱 정보 안내</p>
+            <p className="mt-1">
+              {hasLlmParsed && "일부 권리 항목이 AI로 파싱되었습니다. "}
+              {lowConfidenceRights.length > 0 &&
+                `${lowConfidenceRights.length}건의 항목이 낮은 신뢰도로 파싱되었습니다. `}
+              등기부등본 원본과 대조하여 확인하시기 바랍니다.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-3">
@@ -112,22 +135,55 @@ export default function ReportPage() {
                   <th className="pb-2 pr-4">접수일</th>
                   <th className="pb-2 pr-4">채권자</th>
                   <th className="pb-2 pr-4 text-right">금액</th>
-                  <th className="pb-2">상태</th>
+                  <th className="pb-2 pr-4">상태</th>
+                  <th className="pb-2">신뢰도</th>
                 </tr>
               </thead>
               <tbody>
-                {report.rights.map((r, i) => (
-                  <tr key={i} className={`border-b last:border-0 ${r.is_cancelled ? "text-gray-400 line-through" : ""}`}>
-                    <td className="py-2 pr-4">{r.section_type === "A" ? "갑구" : "을구"}</td>
-                    <td className="py-2 pr-4">{r.right_type_label || RIGHT_TYPE_LABELS[r.right_type] || r.right_type}</td>
-                    <td className="py-2 pr-4">{r.receipt_date ? formatDate(r.receipt_date) : "-"}</td>
-                    <td className="py-2 pr-4">{r.creditor_name || "-"}</td>
-                    <td className="py-2 pr-4 text-right">
-                      {r.max_claim_amount ? formatKRW(r.max_claim_amount) : r.principal_amount ? formatKRW(r.principal_amount) : "-"}
-                    </td>
-                    <td className="py-2">{r.is_cancelled ? "말소" : "유효"}</td>
-                  </tr>
-                ))}
+                {report.rights.map((r, i) => {
+                  const isLowConfidence = r.confidence_score != null && r.confidence_score < LOW_CONFIDENCE_THRESHOLD;
+                  const isLlm = r.parsing_method === "llm_fallback";
+                  return (
+                    <tr
+                      key={i}
+                      className={`border-b last:border-0 ${r.is_cancelled ? "text-gray-400 line-through" : ""} ${isLowConfidence && !r.is_cancelled ? "bg-yellow-50" : ""}`}
+                    >
+                      <td className="py-2 pr-4">{r.section_type === "A" ? "갑구" : "을구"}</td>
+                      <td className="py-2 pr-4">
+                        <span>{r.right_type_label || RIGHT_TYPE_LABELS[r.right_type] || r.right_type}</span>
+                        {isLlm && (
+                          <span className="ml-1.5 inline-flex items-center rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-700">
+                            AI
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-4">{r.receipt_date ? formatDate(r.receipt_date) : "-"}</td>
+                      <td className="py-2 pr-4">{r.creditor_name || "-"}</td>
+                      <td className="py-2 pr-4 text-right">
+                        {r.max_claim_amount ? formatKRW(r.max_claim_amount) : r.principal_amount ? formatKRW(r.principal_amount) : "-"}
+                      </td>
+                      <td className="py-2 pr-4">{r.is_cancelled ? "말소" : "유효"}</td>
+                      <td className="py-2">
+                        {r.confidence_score != null ? (
+                          <span
+                            className={`inline-flex items-center gap-1 text-xs font-medium ${
+                              r.confidence_score >= 80
+                                ? "text-green-600"
+                                : r.confidence_score >= LOW_CONFIDENCE_THRESHOLD
+                                  ? "text-yellow-600"
+                                  : "text-red-600"
+                            }`}
+                          >
+                            {isLowConfidence && <AlertTriangle className="h-3 w-3" />}
+                            {r.confidence_score}%
+                          </span>
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

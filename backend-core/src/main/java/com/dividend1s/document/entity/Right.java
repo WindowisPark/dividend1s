@@ -84,6 +84,14 @@ public class Right extends BaseEntity {
     @Column(name = "raw_data", columnDefinition = "jsonb")
     private Map<String, Object> rawData;
 
+    // AI 파싱 메타데이터 (Tier 1)
+    @Column(name = "confidence_score")
+    private Integer confidenceScore;
+
+    @Column(name = "parsing_method", nullable = false, length = 20)
+    @Builder.Default
+    private String parsingMethod = "regex";
+
     @Column(name = "sort_order")
     private Integer sortOrder;
 }

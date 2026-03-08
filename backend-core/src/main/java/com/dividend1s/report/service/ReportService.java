@@ -65,7 +65,9 @@ public class ReportService {
                         r.getCreditorName(),
                         r.getMaxClaimAmount(),
                         r.getPrincipalAmount(),
-                        r.isCancelled()
+                        r.isCancelled(),
+                        r.getConfidenceScore(),
+                        r.getParsingMethod()
                 ))
                 .toList();
 
